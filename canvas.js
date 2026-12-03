@@ -497,7 +497,7 @@ function crash(p, now) {
         p.frozen = true;
         p.queue = [];
         fx({ k: "rev", i: p.i, x: h.x, y: h.y });
-        if (!mp) showHint("Revived! Nayi direction chuno");
+        if (!mp) showHint("Revived! Pick a new direction");
         updateHUD();
         return;
     }
@@ -575,7 +575,7 @@ function playEvent(ev, now = performance.now()) {
         if (mine) buzz(200);
         if (mp) {
             shake = Math.max(shake, 9);
-            floatText(px(ev.x), px(ev.y) - CELL, ev.left ? `${p.name} chala gaya` : `${p.name} OUT!`, hsl(p.color, 72), 1.2, 1.2);
+            floatText(px(ev.x), px(ev.y) - CELL, ev.left ? `${p.name} left` : `${p.name} OUT!`, hsl(p.color, 72), 1.2, 1.2);
         }
     } else if (ev.k === "gx") {
         burst(px(ev.x), px(ev.y), ["#a3a3a3", "#d4d4d4"], 10, 80);
@@ -602,7 +602,7 @@ function usePower(name) {
     const p = players[0];
     if (name === "revive") {
         const h = p.snake[0];
-        floatText(px(h.x), px(h.y) - CELL, p.powers.revive ? "Crash pe auto use hoga" : "20 points pe milega", POWER_COLOR.revive, 0.8);
+        floatText(px(h.x), px(h.y) - CELL, p.powers.revive ? "Used automatically on crash" : "Unlocks at 20 points", POWER_COLOR.revive, 0.8);
         return;
     }
     if (!p.powers[name]) return sfx("nope");
@@ -619,7 +619,7 @@ function usePower(name) {
         p.queue = [];
         p.bulges = [];
         p.frozen = true;
-        showHint("Rewind! Direction chuno");
+        showHint("Rewind! Pick a direction");
         sfx("rewind");
     } else if (name === "slow") {
         p.slowUntil = (p.slowUntil > 0 ? p.slowUntil : p.score) + 10;
@@ -807,7 +807,7 @@ ui.ovBtn.addEventListener("click", primaryAction);
 ui.ovBtn2.addEventListener("click", () => (net.role ? Net.exit(true) : goMenu()));
 // Online mein pause nahi hota, isliye button "game chhodo" poochta hai
 function askLeave() {
-    if (state === "play" && !window.confirm("Online game chhod ke bahar jaana hai?")) return;
+    if (state === "play" && !window.confirm("Leave the online game?")) return;
     Net.exit(true);
 }
 
@@ -839,12 +839,12 @@ function renderLobby() {
             const taken = takenBy.has(col.id);
             return `<button type="button" class="sw${on ? " on" : ""}" style="--sc:${hsl(col, col.l + 6)}"
                 data-player="${i}" data-color="${col.id}" aria-label="${col.name}" aria-pressed="${on}"
-                ${taken ? "disabled title=\"Dusre player ne le liya\"" : `title="${col.name}"`}></button>`;
+                ${taken ? "disabled title=\"Taken by another player\"" : `title="${col.name}"`}></button>`;
         }).join("");
         return `<div class="lp" style="--pc:${hsl(c, c.l + 6)}">
             <div class="lp-top">
                 <span class="lp-dot"></span>
-                <input class="lp-name" data-player="${i}" maxlength="10" value="${escapeHTML(cfg.name)}" aria-label="Player ${i + 1} ka naam" spellcheck="false" autocomplete="off">
+                <input class="lp-name" data-player="${i}" maxlength="10" value="${escapeHTML(cfg.name)}" aria-label="Player ${i + 1} name" spellcheck="false" autocomplete="off">
                 ${active.length > 1 && !isTouch ? `<kbd class="lp-keys">${CONTROLS[i].label}</kbd>` : ""}
             </div>
             <div class="swatches">${swatches}</div>
@@ -949,15 +949,15 @@ function updateHUD(bumped) {
 function setOverlayText(kind) {
     if (kind !== "start") return;
     ui.ovText.textContent = mp
-        ? "Sab ek hi board pe! Kisi ki body se takraye to out. Jo aakhir tak bacha, wo jeeta. Har 10 points pe ek Revive."
-        : "Apples khao, lambe bano. Har 10 points pe ek power unlock hoti hai. Golden apple = 3 points!";
+        ? "Everyone on one board! Hit any snake and you're out. Last snake alive wins. Every 10 points earns a Revive."
+        : "Eat apples, grow longer. Every 10 points unlocks a power. Golden apple = 3 points!";
     ui.ovStats.innerHTML = !mp && best ? `<div><span>Best</span><b>${best}</b></div>` : "";
     ui.keysDesk.textContent = mp
-        ? "Har player apne keys se · Enter start · Space pause · M sound"
+        ? "Each player uses their own keys · Enter start · Space pause · M sound"
         : "Arrows / WASD · Space pause · 1 3 4 powers · M sound";
     ui.keysTouch.textContent = mp
-        ? "Board pe apne naam wale hisse mein swipe karo"
-        : "Board pe swipe karo · Power use karne ke liye icon tap karo";
+        ? "Swipe inside the part of the board with your name"
+        : "Swipe on the board · Tap an icon to use a power";
 }
 
 function showOverlay(kind, newBest) {
@@ -974,17 +974,17 @@ function showOverlay(kind, newBest) {
         ui.ovBtn.textContent = "Play";
     } else if (kind === "pause") {
         ui.ovTitle.textContent = "Paused";
-        ui.ovText.textContent = "Saans le lo. Ready ho to continue karo.";
+        ui.ovText.textContent = "Take a breather. Continue when you're ready.";
         ui.ovStats.innerHTML = "";
         ui.ovBtn.textContent = "Resume";
         ui.ovBtn2.textContent = net.role ? "Leave" : "Menu";
     } else if (mp) {
         const w = result && result.winner;
-        ui.ovTitle.textContent = w ? `${w.name} jeeta! 🏆` : "Draw!";
+        ui.ovTitle.textContent = w ? `${w.name} wins! 🏆` : "Draw!";
         if (w) ui.ovTitle.style.color = hsl(w.color, Math.max(60, w.color.l + 15));
         ui.ovText.textContent = net.role === "client"
-            ? "Host agla round shuru karega..."
-            : w ? "Ek round aur?" : "Sab ek saath out! Ek round aur?";
+            ? "Waiting for the host to start the next round..."
+            : w ? "One more round?" : "Everyone crashed at once! One more round?";
         ui.ovStats.innerHTML = [...players]
             .sort((a, b) => wins[b.i] - wins[a.i] || b.score - a.score)
             .map((p) => `<div class="ps" style="--pc:${hsl(p.color, p.color.l + 6)}">
@@ -996,7 +996,7 @@ function showOverlay(kind, newBest) {
     } else {
         const p = players[0];
         ui.ovTitle.textContent = "Game Over";
-        ui.ovText.textContent = newBest ? "Naya high score! 🎉" : "Ek baar aur?";
+        ui.ovText.textContent = newBest ? "New high score! 🎉" : "Try again?";
         ui.ovStats.innerHTML = `<div><span>Score</span><b>${p.score}</b></div><div><span>Best</span><b>${best}</b></div>`;
         ui.ovBtn.textContent = "Play again";
         ui.ovBtn2.textContent = "Menu";

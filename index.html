@@ -8,7 +8,7 @@
     />
     <title>Snake Canvas</title>
     <!-- ?v= badalne se phone purani cached file nahi chalata. Code badlo to number badhao. -->
-    <link rel="stylesheet" href="canvas.css?v=3" />
+    <link rel="stylesheet" href="canvas.css?v=5" />
   </head>
 
   <body>
@@ -167,7 +167,7 @@
         <button
           class="power empty"
           data-power="revive"
-          title="Revive: crash hone pe apne aap use hota hai"
+          title="Revive: used automatically when you crash"
         >
           <svg><use href="#i-heart" /></svg><span class="pname">Revive</span
           ><span class="count">0</span><kbd>auto</kbd>
@@ -230,7 +230,7 @@
             <p id="ovText"></p>
             <!-- Lobby: mode + har player ka naam aur snake color -->
             <div id="lobby" class="lobby">
-              <div class="modes" role="group" aria-label="Kitne players">
+              <div class="modes" role="group" aria-label="Number of players">
                 <button type="button" class="mode" data-count="1">Solo</button>
                 <button type="button" class="mode" data-count="2">2P</button>
                 <button type="button" class="mode" data-count="3">3P</button>
@@ -250,14 +250,14 @@
               Arrows / WASD · Space pause · 1 3 4 powers · M sound
             </p>
             <p id="keysTouch" class="keys keys-touch">
-              Board pe swipe karo · Power use karne ke liye icon tap karo
+              Swipe on the board · Tap an icon to use a power
             </p>
           </div>
         </div>
       </main>
     </div>
 
-    <script src="canvas.js?v=3"></script>
-    <script src="net.js?v=3"></script>
+    <script src="canvas.js?v=5"></script>
+    <script src="net.js?v=5"></script>
   </body>
 </html>
