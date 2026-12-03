@@ -91,6 +91,11 @@ let particles = [], floaters = [];
 let shake = 0, flash = 0, deadAt = 0;
 let lastTick = 0, lastFrame = performance.now(), pausedProgress = 0;
 let muted = loadNum("snake.muted") === 1;
+// Online (net.js bharta hai): role = null | "host" | "client", me = is device ka player index
+const net = {
+    role: null, me: 0, roster: null, step: 150, panel: false, events: [],
+    afterTick() {}, sendDir() {},
+};
 let setup;                   // lobby choices: kitne players, naam, color (loadSetup se, neeche)
 
 // ---------- Small helpers ----------
@@ -198,7 +203,7 @@ function computeGrid(n) {
 
 function fitCanvas() {
     const { w, h } = stageSize();
-    CELL = Math.max(12, Math.floor(Math.min(w / COLS, h / ROWS)));
+    CELL = Math.max(8, Math.floor(Math.min(w / COLS, h / ROWS)));
     DPR = Math.min(window.devicePixelRatio || 1, 2);
     const W = COLS * CELL, H = ROWS * CELL;
     canvas.style.width = W + "px";
@@ -276,10 +281,14 @@ function spawnLayout(n) {
 }
 
 function resetGame() {
-    const cfgs = setup.players.slice(0, setup.count);
+    const cfgs = net.role ? net.roster : setup.players.slice(0, setup.count);
     mp = cfgs.length > 1;
     ui.app.classList.toggle("mp", mp); // HUD badalta hai, isliye grid se pehle
-    computeGrid(cfgs.length);
+    if (net.role) {
+        // Online: sabke device pe ek hi grid chahiye, isliye fixed square board
+        COLS = ROWS = cfgs.length <= 2 ? 24 : 28;
+        fitCanvas();
+    } else computeGrid(cfgs.length);
     players = spawnLayout(cfgs.length).map(([body, d], i) => makePlayer(i, cfgs[i], body, d));
     foods = [];
     golden = null;
@@ -405,6 +414,7 @@ function tick(now) {
         const left = players.filter((p) => p.alive);
         if (left.length <= 1) endMatch(now, left[0] || null);
     }
+    if (net.role === "host") net.afterTick();
 }
 
 function advance(p) {
@@ -443,14 +453,9 @@ function advance(p) {
 function eat(p, f, points) {
     const before = p.score;
     p.score += points;
-    const x = px(f.x), y = px(f.y);
     const gold = points > 1;
-    burst(x, y, gold ? ["#fde047", "#facc15", "#fff7c2", "#fb923c"] : ["#f87171", "#ef4444", "#fecaca", hsl(p.color, p.color.l + 15)], gold ? 36 : 18);
-    floatText(x, y - CELL * 0.4, "+" + points, gold ? "#fde047" : mp ? hsl(p.color, 75) : "#ffffff", gold ? 1.3 : 1);
     p.bulges.push(0);
-    shake = Math.max(shake, gold ? 6 : 2.5);
-    sfx(gold ? "golden" : "eat");
-    buzz(gold ? [20, 40, 20] : 15);
+    fx({ k: "eat", i: p.i, x: f.x, y: f.y, pts: points });
 
     // Kabhi kabhi golden apple: 3 points, thodi der ke liye hi
     if (!gold && !golden && Math.random() < 0.18) {
@@ -466,13 +471,12 @@ function eat(p, f, points) {
 // Multiplayer: har 10 points pe ek Revive (crash pe apne aap use hota hai)
 function grantPowers(p, from, to) {
     for (let m = Math.floor(from / 10) + 1; m <= Math.floor(to / 10); m++) {
-        sfx("power");
         if (mp) {
             p.powers.revive++;
-            const h = p.snake[0];
-            floatText(px(h.x), px(h.y) - CELL, "Revive +1", POWER_COLOR.revive, 1.1, 1.2);
+            fx({ k: "pw", i: p.i });
             continue;
         }
+        sfx("power");
         const pw = POWERS[(m - 1) % POWERS.length];
         p.powers[pw]++;
         floatText((COLS * CELL) / 2, (ROWS * CELL) / 2, `${POWER_LABEL[pw]} unlocked!`, POWER_COLOR[pw], 1.6, 1.6);
@@ -492,11 +496,7 @@ function crash(p, now) {
         p.powers.revive--;
         p.frozen = true;
         p.queue = [];
-        shake = Math.max(shake, 6);
-        burst(px(h.x), px(h.y), ["#67e8f9", "#a5f3fc", "#ffffff"], 30, 200);
-        floatText(px(h.x), px(h.y) - CELL, mp ? `${p.name} REVIVED!` : "REVIVED!", "#67e8f9", 1.3);
-        sfx("revive");
-        buzz([30, 30, 30]);
+        fx({ k: "rev", i: p.i, x: h.x, y: h.y });
         if (!mp) showHint("Revived! Nayi direction chuno");
         updateHUD();
         return;
@@ -505,13 +505,9 @@ function crash(p, now) {
     p.alive = false;
     p.diedAt = now;
     p.frozen = false;
-    burst(px(h.x), px(h.y), ["#f87171", "#ef4444", "#fca5a5", "#ffffff", hsl(p.color, 70)], 40, 260);
-    sfx("die");
-    buzz(200);
+    fx({ k: "die", i: p.i, x: h.x, y: h.y });
 
     if (mp) {
-        shake = Math.max(shake, 9);
-        floatText(px(h.x), px(h.y) - CELL, `${p.name} OUT!`, hsl(p.color, 72), 1.2, 1.2);
         updateHUD();
         return;
     }
@@ -541,15 +537,61 @@ function endMatch(now, survivor) {
         winner = tops.length === 1 ? tops[0] : null;
     }
     if (winner) wins[winner.i]++;
-    result = { winner };
-    state = "over";
-    deadAt = now;
-    setTimeout(() => sfx("win"), 450);
-    if (winner && winner.alive) {
-        const h = winner.snake[0];
-        floatText(px(h.x), px(h.y) - CELL, "WINNER!", "#fde047", 1.5, 1.4);
+    fx({ k: "end", w: winner ? winner.i : -1, wins: wins.slice() });
+}
+
+/* =========================================================
+   Events: logic ek event banata hai, effects (sound, particles, text) yahan.
+   Online host yahi events clients ko bhejta hai, taaki sabko same effects dikhein.
+   ========================================================= */
+function fx(ev) {
+    playEvent(ev);
+    if (net.role === "host") net.events.push(ev);
+}
+
+function playEvent(ev, now = performance.now()) {
+    const p = players[ev.i];
+    const mine = !net.role || ev.i === net.me;   // vibration sirf apne snake pe
+    if (ev.k === "eat" && p) {
+        const x = px(ev.x), y = px(ev.y), gold = ev.pts > 1;
+        burst(x, y, gold ? ["#fde047", "#facc15", "#fff7c2", "#fb923c"] : ["#f87171", "#ef4444", "#fecaca", hsl(p.color, p.color.l + 15)], gold ? 36 : 18);
+        floatText(x, y - CELL * 0.4, "+" + ev.pts, gold ? "#fde047" : mp ? hsl(p.color, 75) : "#ffffff", gold ? 1.3 : 1);
+        shake = Math.max(shake, gold ? 6 : 2.5);
+        sfx(gold ? "golden" : "eat");
+        if (mine) buzz(gold ? [20, 40, 20] : 15);
+    } else if (ev.k === "pw" && p && p.snake.length) {
+        const h = p.snake[0];
+        sfx("power");
+        floatText(px(h.x), px(h.y) - CELL, "Revive +1", POWER_COLOR.revive, 1.1, 1.2);
+    } else if (ev.k === "rev" && p) {
+        shake = Math.max(shake, 6);
+        burst(px(ev.x), px(ev.y), ["#67e8f9", "#a5f3fc", "#ffffff"], 30, 200);
+        floatText(px(ev.x), px(ev.y) - CELL, mp ? `${p.name} REVIVED!` : "REVIVED!", "#67e8f9", 1.3);
+        sfx("revive");
+        if (mine) buzz([30, 30, 30]);
+    } else if (ev.k === "die" && p) {
+        burst(px(ev.x), px(ev.y), ["#f87171", "#ef4444", "#fca5a5", "#ffffff", hsl(p.color, 70)], 40, 260);
+        sfx("die");
+        if (mine) buzz(200);
+        if (mp) {
+            shake = Math.max(shake, 9);
+            floatText(px(ev.x), px(ev.y) - CELL, ev.left ? `${p.name} chala gaya` : `${p.name} OUT!`, hsl(p.color, 72), 1.2, 1.2);
+        }
+    } else if (ev.k === "gx") {
+        burst(px(ev.x), px(ev.y), ["#a3a3a3", "#d4d4d4"], 10, 80);
+    } else if (ev.k === "end") {
+        const winner = ev.w >= 0 ? players[ev.w] : null;
+        wins = ev.wins.slice();
+        result = { winner };
+        state = "over";
+        deadAt = now;
+        setTimeout(() => sfx("win"), 450);
+        if (winner && winner.alive && winner.snake.length) {
+            const h = winner.snake[0];
+            floatText(px(h.x), px(h.y) - CELL, "WINNER!", "#fde047", 1.5, 1.4);
+        }
+        setTimeout(() => { if (state === "over") showOverlay("over"); }, 1300);
     }
-    setTimeout(() => { if (state === "over") showOverlay("over"); }, 1300);
 }
 
 /* =========================================================
@@ -607,6 +649,10 @@ function usePower(name) {
    ========================================================= */
 function input(d, idx = 0) {
     ensureAudio();
+    if (net.role === "client") {
+        if (state === "play") net.sendDir(d);
+        return;
+    }
     if (state !== "play" && state !== "pause") return;
     if (state === "pause") togglePause();
     const p = players[idx];
@@ -633,6 +679,7 @@ function input(d, idx = 0) {
 }
 
 function togglePause() {
+    if (net.role) return; // online game kisi ek ke liye ruk nahi sakta
     const now = performance.now();
     if (state === "play") {
         state = "pause";
@@ -661,8 +708,10 @@ window.addEventListener("keydown", (e) => {
     }
 
     let dirName = null, idx = 0;
-    if (!mp) dirName = SOLO_KEYS[e.code];
-    else {
+    if (!mp || net.role) {
+        dirName = SOLO_KEYS[e.code]; // solo / online: is device pe ek hi player, WASD ya arrows
+        idx = net.role ? net.me : 0;
+    } else {
         const p = players.find((pl) => pl.ctrl.keys[e.code]);
         if (p) { dirName = p.ctrl.keys[e.code]; idx = p.i; }
     }
@@ -670,8 +719,8 @@ window.addEventListener("keydown", (e) => {
     if (dirName) {
         e.preventDefault();
         if (state === "start" || state === "over") {
-            // Solo mein arrow dabate hi game shuru; multiplayer mein Enter / Play button se
-            if (!mp && tryStart() && !isOpposite(DIRS[dirName], players[0].dir)) players[0].dir = DIRS[dirName];
+            // Solo mein arrow dabate hi game shuru; multiplayer / online mein Enter / button se
+            if (!mp && !net.role && !net.panel && tryStart() && !isOpposite(DIRS[dirName], players[0].dir)) players[0].dir = DIRS[dirName];
             return;
         }
         input(DIRS[dirName], idx);
@@ -679,7 +728,9 @@ window.addEventListener("keydown", (e) => {
         e.preventDefault();
         if (e.repeat) return;
         if (state === "pause" || (state === "play" && e.key === " ")) togglePause();
-        else if (state === "start" || state === "over") tryStart();
+        else if (state === "start" || state === "over") primaryAction();
+    } else if (e.key === "Escape" && net.role) {
+        askLeave();
     } else if (e.key === "p" || e.key === "P" || e.key === "Escape") {
         togglePause();
     } else if (!mp && /^[1-4]$/.test(e.key)) {
@@ -703,7 +754,7 @@ function zoneRects() {
 }
 
 function zoneOf(clientX, clientY) {
-    if (!mp) return 0;
+    if (!mp || net.role) return net.role ? net.me : 0; // online: poora board apna
     const r = canvas.getBoundingClientRect();
     const x = clientX - r.left, y = clientY - r.top;
     const zones = zoneRects();
@@ -741,13 +792,28 @@ const endTouch = (e) => { for (const t of e.changedTouches) touches.delete(t.ide
 stage.addEventListener("touchend", endTouch);
 stage.addEventListener("touchcancel", endTouch);
 
-ui.ovBtn.addEventListener("click", () => {
-    if (state === "pause") togglePause();
-    else tryStart();
-});
-ui.ovBtn2.addEventListener("click", goMenu);
+// Overlay ka main button / Enter: resume, play, ya (online host) agla round
+function primaryAction() {
+    if (state === "pause") return togglePause();
+    if (net.role === "host") {
+        if (state === "over") Net.startRound();
+        return;
+    }
+    if (net.role === "client" || net.panel) return;
+    tryStart();
+}
+
+ui.ovBtn.addEventListener("click", primaryAction);
+ui.ovBtn2.addEventListener("click", () => (net.role ? Net.exit(true) : goMenu()));
+// Online mein pause nahi hota, isliye button "game chhodo" poochta hai
+function askLeave() {
+    if (state === "play" && !window.confirm("Online game chhod ke bahar jaana hai?")) return;
+    Net.exit(true);
+}
+
 $("pauseBtn").addEventListener("click", () => {
-    if (state === "play" || state === "pause") togglePause();
+    if (net.role) askLeave();
+    else if (state === "play" || state === "pause") togglePause();
 });
 $("muteBtn").addEventListener("click", toggleMute);
 ui.powerBtns.forEach((b) => b.addEventListener("click", () => usePower(b.dataset.power)));
@@ -761,8 +827,10 @@ window.addEventListener("resize", () => fitCanvas());
    Lobby: mode (Solo / 2P / 3P / 4P), naam aur snake color
    ========================================================= */
 function renderLobby() {
-    ui.modeBtns.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.count) === setup.count)));
-    const active = setup.players.slice(0, setup.count);
+    ui.modeBtns.forEach((b) => b.setAttribute("aria-pressed", String(
+        b.dataset.count === "online" ? net.panel : !net.panel && Number(b.dataset.count) === setup.count)));
+    // Online mein is device pe sirf apna (P1) naam/color
+    const active = setup.players.slice(0, net.panel ? 1 : setup.count);
     ui.lobbyPlayers.innerHTML = active.map((cfg, i) => {
         const c = colorById(cfg.color);
         const takenBy = new Set(active.filter((_, j) => j !== i).map((o) => o.color));
@@ -777,7 +845,7 @@ function renderLobby() {
             <div class="lp-top">
                 <span class="lp-dot"></span>
                 <input class="lp-name" data-player="${i}" maxlength="10" value="${escapeHTML(cfg.name)}" aria-label="Player ${i + 1} ka naam" spellcheck="false" autocomplete="off">
-                ${setup.count > 1 && !isTouch ? `<kbd class="lp-keys">${CONTROLS[i].label}</kbd>` : ""}
+                ${active.length > 1 && !isTouch ? `<kbd class="lp-keys">${CONTROLS[i].label}</kbd>` : ""}
             </div>
             <div class="swatches">${swatches}</div>
         </div>`;
@@ -794,8 +862,14 @@ function applySetup() {
 }
 
 ui.modeBtns.forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.count === "online") {
+        if (!net.panel) Net.open();
+        return;
+    }
+    const wasOnline = net.panel;
+    if (wasOnline) Net.exit(false);
     const n = Number(b.dataset.count);
-    if (n === setup.count) return;
+    if (n === setup.count && !wasOnline) return;
     setup.count = n;
     wins = [0, 0, 0, 0];
     ensureAudio();
@@ -830,7 +904,7 @@ ui.lobbyPlayers.addEventListener("input", (e) => {
 function renderScoreboard() {
     if (!mp) { ui.board.innerHTML = ""; return; }
     ui.board.innerHTML = players.map((p) => `
-        <div class="chip" data-i="${p.i}" style="--pc:${hsl(p.color, p.color.l + 6)}">
+        <div class="chip${net.role && p.i === net.me ? " me" : ""}" data-i="${p.i}" style="--pc:${hsl(p.color, p.color.l + 6)}">
             <i></i><span class="cn">${escapeHTML(p.name)}</span><b>00</b>
             <em title="Revives"><svg><use href="#i-heart" /></svg><span>0</span></em>
         </div>`).join("");
@@ -891,6 +965,7 @@ function showOverlay(kind, newBest) {
     ui.overlay.classList.remove("hidden");
     ui.ovTitle.style.color = "";
     ui.lobby.hidden = kind !== "start";
+    ui.ovBtn.hidden = false;
     ui.ovBtn2.hidden = kind === "start";
     if (kind === "start") {
         renderLobby();
@@ -902,19 +977,22 @@ function showOverlay(kind, newBest) {
         ui.ovText.textContent = "Saans le lo. Ready ho to continue karo.";
         ui.ovStats.innerHTML = "";
         ui.ovBtn.textContent = "Resume";
-        ui.ovBtn2.textContent = "Menu";
+        ui.ovBtn2.textContent = net.role ? "Leave" : "Menu";
     } else if (mp) {
         const w = result && result.winner;
         ui.ovTitle.textContent = w ? `${w.name} jeeta! 🏆` : "Draw!";
         if (w) ui.ovTitle.style.color = hsl(w.color, Math.max(60, w.color.l + 15));
-        ui.ovText.textContent = w ? "Ek round aur?" : "Sab ek saath out! Ek round aur?";
+        ui.ovText.textContent = net.role === "client"
+            ? "Host agla round shuru karega..."
+            : w ? "Ek round aur?" : "Sab ek saath out! Ek round aur?";
         ui.ovStats.innerHTML = [...players]
             .sort((a, b) => wins[b.i] - wins[a.i] || b.score - a.score)
             .map((p) => `<div class="ps" style="--pc:${hsl(p.color, p.color.l + 6)}">
                 <span>${escapeHTML(p.name)}</span><b>${p.score}</b><small>${wins[p.i]} win${wins[p.i] === 1 ? "" : "s"}</small></div>`)
             .join("");
         ui.ovBtn.textContent = "Play again";
-        ui.ovBtn2.textContent = "Menu";
+        ui.ovBtn.hidden = net.role === "client"; // agla round sirf host shuru karta hai
+        ui.ovBtn2.textContent = net.role ? "Leave" : "Menu";
     } else {
         const p = players[0];
         ui.ovTitle.textContent = "Game Over";
@@ -972,7 +1050,9 @@ function frame(now) {
     lastFrame = now;
 
     let t = 1;
-    if (state === "play") {
+    if (state === "play" && net.role === "client") {
+        t = clamp((now - lastTick) / net.step, 0, 1);
+    } else if (state === "play") {
         const step = 1000 / speed();
         if (now - lastTick >= step) {
             // lag aaye to catch-up ki jagah reset (warna snake teleport karega)
@@ -1007,10 +1087,10 @@ function update(dt) {
     shake *= Math.exp(-dt * 9);
     flash = Math.max(0, flash - dt * 1.8);
 
-    if (state === "play" && golden) {
+    if (state === "play" && golden && net.role !== "client") {
         golden.ttl -= dt;
         if (golden.ttl <= 0) {
-            burst(px(golden.x), px(golden.y), ["#a3a3a3", "#d4d4d4"], 10, 80);
+            fx({ k: "gx", x: golden.x, y: golden.y });
             golden = null;
         }
     }
@@ -1027,7 +1107,7 @@ function draw(t, now) {
     if (shake > 0.2) ctx.translate(rand(-shake, shake) / 2, rand(-shake, shake) / 2);
 
     ctx.drawImage(bgCanvas, 0, 0, W, H);
-    if (mp && isTouch) drawZones();
+    if (mp && isTouch && !net.role) drawZones();
     for (const f of foods) drawApple(f, now, false);
     if (golden) drawApple(golden, now, true);
     // pehle mare hue (neeche), phir zinda snakes

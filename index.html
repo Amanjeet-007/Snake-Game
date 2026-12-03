@@ -234,8 +234,11 @@
                 <button type="button" class="mode" data-count="2">2P</button>
                 <button type="button" class="mode" data-count="3">3P</button>
                 <button type="button" class="mode" data-count="4">4P</button>
+                <button type="button" class="mode mode-online" data-count="online">Online</button>
               </div>
               <div id="lobbyPlayers" class="lobby-players"></div>
+              <!-- Online: room banao / code se join (net.js bharta hai) -->
+              <div id="online" class="online" hidden></div>
             </div>
             <div id="ovStats" class="ov-stats"></div>
             <div class="ov-actions">
@@ -254,5 +257,6 @@
     </div>
 
     <script src="canvas.js"></script>
+    <script src="net.js"></script>
   </body>
 </html>
